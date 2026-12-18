@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Blackout · Private browser PDF redactor</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./browser-main.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./" aria-label="Blackout home"><span class="brand-icon" aria-hidden="true">▰</span> blackout<span class="brand-dot">.</span></a>
+    <span class="privacy"><span></span> On your device</span>
+    <div class="header-actions">
+      <button id="open" class="secondary">Open PDF <span aria-hidden="true">↗</span></button>
+      <button id="export" class="primary" disabled>Export redacted PDF <span aria-hidden="true">↓</span></button>
+    </div>
+    <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+  </header>
+
+  <main id="welcome">
+    <div class="welcome-label">LOCAL PDF REDACTION</div>
+    <h1>Some things should<br>stay <span>private.</span></h1>
+    <p>Draw a box. Remove the data. Share with confidence.</p>
+    <button id="dropzone" class="dropzone">
+      <span class="document-icon" aria-hidden="true">▤</span>
+      <strong>Choose a PDF</strong>
+      <span>or drop a file here · up to 250 MB</span>
+    </button>
+    <div class="welcome-note"><span aria-hidden="true">●</span> Your PDF stays on this computer. Processed in your browser. No uploads.</div>
+    <div class="explainer">
+      <div><b>01 / Mark</b><p>Draw black rectangles over text, images, signatures, or QR codes.</p></div>
+      <div><b>02 / Review</b><p>Move between pages and adjust your selections before exporting.</p></div>
+      <div><b>03 / Remove</b><p>Export a fresh, image-only PDF with the selected pixels permanently replaced.</p></div>
+    </div>
+  </main>
+
+  <main id="editor" hidden>
+    <aside class="sidebar">
+      <div class="file-info"><span class="eyebrow">YOUR DOCUMENT</span><strong id="filename"></strong><span id="doc-summary"></span></div>
+      <div class="page-list-heading"><span>PAGES</span><span id="review-count"></span></div>
+      <nav id="pages" aria-label="PDF pages"></nav>
+      <div class="sidebar-footer">Every box is applied permanently<br>when you export.</div>
+    </aside>
+
+    <section class="workspace" aria-label="PDF editor">
+      <div class="toolbar">
+        <div class="tool-group"><button id="draw-tool" class="tool active" title="Draw boxes (B)" aria-pressed="true">▧ <span>Redact</span></button><button id="select-tool" class="tool" title="Select boxes (V)" aria-pressed="false">↖ <span>Select</span></button></div>
+        <div class="tool-group"><button id="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button><button id="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button></div>
+        <div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-label">100%</output><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" title="Fit page to view">Fit</button></div>
+      </div>
+      <div class="canvas-status"><span id="page-label">Page 1</span><span id="instruction">Drag anywhere on the page to draw a redaction.</span></div>
+      <div id="viewport" tabindex="0" aria-label="Scrollable PDF page">
+        <div id="paper" hidden><img id="page-image" alt="PDF page preview" draggable="false"><svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" role="img" aria-label="Redaction boxes"></svg></div>
+        <div id="page-loading" hidden>Rendering page…</div>
+      </div>
+      <footer class="page-footer"><button id="previous" aria-label="Previous page">← Previous</button><span id="page-position"></span><button id="next" aria-label="Next page">Next →</button></footer>
+    </section>
+
+    <aside class="inspector">
+      <span class="eyebrow">REDACTIONS</span><h2>Cover what matters.</h2>
+      <p class="hint">Drag from corner to corner. Cover the full field or code, including its edges.</p>
+      <div class="box-heading"><strong>This page</strong><span id="box-count" class="badge">0 boxes</span></div>
+      <div id="box-list"></div>
+      <button id="delete-box" class="secondary full-width" disabled>Delete selected box</button>
+      <div class="export-options"><label for="dpi">EXPORT QUALITY</label><select id="dpi"><option value="300">300 DPI · High quality</option><option value="200">200 DPI · Balanced</option><option value="150">150 DPI · Smaller file</option></select><p>Exports are image-only. Text will no longer be searchable or selectable. Links, forms, attachments, and original metadata are removed.</p></div>
+      <div class="shortcut-note"><kbd>B</kbd> draw <kbd>V</kbd> select<br><kbd>⌘ / Ctrl Z</kbd> undo <kbd>Del</kbd> remove</div>
+    </aside>
+  </main>
+
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <div id="busy" class="busy" hidden><div class="busy-card"><span class="spinner"></span><h2 id="busy-title">Opening PDF…</h2><p id="busy-detail">Processing locally on your computer.</p><button id="cancel-export" class="secondary" hidden>Cancel export</button></div></div>
+  <dialog id="password-dialog"><form id="password-form"><h2>Unlock your PDF</h2><p id="password-message">Enter the document password. It stays on this computer.</p><label for="password-input">PDF password</label><input id="password-input" type="password" autocomplete="off" required><div class="dialog-actions"><button id="password-cancel" type="button" class="secondary">Cancel</button><button type="submit" class="primary">Unlock PDF</button></div></form></dialog>
+</body>
+</html>

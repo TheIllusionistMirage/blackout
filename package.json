@@ -1,0 +1,20 @@
+{
+  "name": "blackout-pdf-redactor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node scripts/build-static.mjs",
+    "serve": "node scripts/serve-static.mjs",
+    "start": "npm run build && npm run serve",
+    "test": "npm run build && node --test tests/browser.test.mjs"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "playwright": "1.64.0"
+  }
+}
