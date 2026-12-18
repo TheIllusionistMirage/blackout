@@ -63,6 +63,15 @@ function assertBlack(image, [x0, y0, x1, y1]) {
   }
 }
 
+function assertColour(image, [x0, y0, x1, y1], colour) {
+  for (let y = Math.ceil(y0 * image.height) + 1; y < Math.floor(y1 * image.height) - 1; y++) {
+    for (let x = Math.ceil(x0 * image.width) + 1; x < Math.floor(x1 * image.width) - 1; x++) {
+      const offset = (y * image.width + x) * 3;
+      assert.deepEqual(Array.from(image.pixels.subarray(offset, offset + 3)), colour, `Unexpected embedded pixels at ${x}, ${y}`);
+    }
+  }
+}
+
 test("browser-only redactor on a GitHub Pages project path", { timeout: 180000 }, async (t) => {
   const root = path.resolve("dist");
   const server = await serveStatic(root, { basePath: "/example-project/" });
@@ -119,6 +128,23 @@ test("browser-only redactor on a GitHub Pages project path", { timeout: 180000 }
       await page.mouse.down();
       await page.mouse.move(bounds.x + bounds.width * to[0], bounds.y + bounds.height * to[1], { steps: 7 });
       await page.mouse.up();
+    }
+    async function resize(page, handle, to, finish = true) {
+      const bounds = await page.locator("#overlay").boundingBox();
+      const grip = await page.locator(`[data-handle=${handle}]`).boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + bounds.width * to[0], bounds.y + bounds.height * to[1], { steps: 7 });
+      if (finish) await page.mouse.up();
+    }
+    async function boxBounds(page) {
+      return page.locator("#overlay rect[data-index='0']").evaluate((rect) => {
+        const x = Number(rect.getAttribute("x")), y = Number(rect.getAttribute("y"));
+        return [x, y, x + Number(rect.getAttribute("width")), y + Number(rect.getAttribute("height"))];
+      });
+    }
+    function nearBounds(actual, expected) {
+      actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < .005, `Bounds ${actual} differ from ${expected}`));
     }
 
     await t.test("drawing, zoom, cross-page undo, safe export, and underlying image pixels", async () => withEditor(async (page) => {
@@ -187,6 +213,184 @@ test("browser-only redactor on a GitHub Pages project path", { timeout: 180000 }
         } finally { await loading.destroy(); }
       }, Array.from(await readFile(destination)));
       assert.deepEqual(checks, { pages: [{ text: 0, annotations: 0 }, { text: 0, annotations: 0 }], attachments: null, scripts: null, fields: null });
+    }));
+
+    await t.test("page inclusion, select all, empty selection, undo, and omitted source pages", async () => withEditor(async (page) => {
+      await open(page);
+      const first = page.getByRole("checkbox", { name: "Keep page 1 in export", exact: true });
+      const second = page.getByRole("checkbox", { name: "Keep page 2 in export", exact: true });
+      const all = page.locator("#select-all-pages");
+      assert.equal(await first.isChecked(), true);
+      assert.equal(await second.isChecked(), true);
+      assert.equal(await all.isChecked(), true);
+      await second.uncheck();
+      assert.equal(await all.evaluate((input) => input.indeterminate), true);
+      assert.equal(await page.locator("#page-position").textContent(), "1 / 2", "Checkboxes must not navigate");
+      await page.locator("#undo").click();
+      assert.equal(await second.isChecked(), true);
+      await page.locator("#redo").click();
+      assert.equal(await second.isChecked(), false);
+      await all.check();
+      assert.equal(await second.isChecked(), true);
+      await all.uncheck();
+      assert.equal(await first.isChecked(), false);
+      assert.equal(await second.isChecked(), false);
+      assert.equal(await page.locator("#export").isDisabled(), true);
+      assert.match(await page.locator("#page-selection-hint").textContent(), /at least one page/);
+      assert.equal(await all.evaluate((input) => input.indeterminate), false);
+      await first.check();
+      assert.equal(await page.locator("#export").isEnabled(), true);
+      await draw(page, [.05, .05], [.3, .2]);
+      await page.locator("#dpi").selectOption("150");
+      // Page 2 is unviewed but excluded, so exporting must not ask about it.
+      let dialogs = 0;
+      page.on("dialog", async (dialog) => { dialogs++; await dialog.accept(); });
+      const waiting = page.waitForEvent("download");
+      await page.locator("#export").click();
+      const download = await waiting;
+      const destination = path.join(temp, "first-page-only.pdf");
+      await download.saveAs(destination);
+      await page.locator("#busy").waitFor({ state: "hidden" });
+      assert.equal(dialogs, 0);
+      const result = await PDFDocument.load(await readFile(destination));
+      assert.equal(result.getPageCount(), 1);
+      assert.deepEqual([result.getPage(0).getWidth(), result.getPage(0).getHeight()], [360, 480]);
+      assert.equal(embeddedImages(result).length, 1);
+      assertBlack(embeddedImages(result)[0], [.06, .06, .29, .19]);
+
+      // Keep only the rotated/cropped second source page; the first page's boxes
+      // must neither be applied to it nor count as exported redactions.
+      await first.uncheck();
+      await second.check();
+      await page.locator("#pages .page-link").nth(1).click();
+      await waitPage(page, 2);
+      assert.equal(await page.locator("#box-count").textContent(), "0 boxes");
+      const nextDownload = page.waitForEvent("download");
+      await page.locator("#export").click();
+      const secondDownload = await nextDownload;
+      const secondDestination = path.join(temp, "second-page-only.pdf");
+      await secondDownload.saveAs(secondDestination);
+      await page.locator("#busy").waitFor({ state: "hidden" });
+      assert.equal(dialogs, 1, "Only boxes on included pages count toward the no-redactions prompt");
+      const secondResult = await PDFDocument.load(await readFile(secondDestination));
+      assert.equal(secondResult.getPageCount(), 1);
+      assert.deepEqual([secondResult.getPage(0).getWidth(), secondResult.getPage(0).getHeight()], [120, 180]);
+      assertColour(embeddedImages(secondResult)[0], [.05, .05, .2, .2], [255, 0, 0]);
+      await open(page);
+      assert.equal(await first.isChecked(), true, "New documents reset page selection");
+      assert.equal(await second.isChecked(), true);
+    }));
+
+    await t.test("custom colours, corner and edge resizing, cancellation, undo, and exported pixels", async () => withEditor(async (page) => {
+      await open(page);
+      await page.getByRole("checkbox", { name: "Keep page 2 in export", exact: true }).uncheck();
+      const hex = page.locator("#box-colour-hex");
+      await hex.fill("#2365ac");
+      await hex.press("Tab");
+      await draw(page, [.2, .2], [.4, .4]);
+      assert.equal(await page.locator("#overlay rect").evaluate((rect) => rect.style.fill), "rgb(35, 101, 172)");
+      assert.equal(await page.locator(".resize-handle").count(), 8);
+      await page.locator("#select-tool").click();
+      await resize(page, "se", [.6, .65]);
+      nearBounds(await boxBounds(page), [.2, .2, .6, .65]);
+      await page.locator("#undo").click();
+      nearBounds(await boxBounds(page), [.2, .2, .4, .4]);
+      await page.locator("#redo").click();
+      nearBounds(await boxBounds(page), [.2, .2, .6, .65]);
+      await page.locator("#overlay rect").click();
+      await page.locator("#zoom-in").click();
+      await resize(page, "w", [.1, .4]);
+      nearBounds(await boxBounds(page), [.1, .2, .6, .65]);
+      await page.locator("#fit").click();
+      // Escape and pointer cancellation revert only the unfinished resize.
+      await resize(page, "nw", [.02, .03], false);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      nearBounds(await boxBounds(page), [.1, .2, .6, .65]);
+      await page.locator("#overlay rect").click();
+      await resize(page, "se", [.8, .8], false);
+      await page.locator("#overlay").dispatchEvent("pointercancel");
+      await page.mouse.up();
+      nearBounds(await boxBounds(page), [.1, .2, .6, .65]);
+      await hex.fill("#ffffff");
+      await hex.press("Tab");
+      assert.equal(await page.locator("#box-colour").inputValue(), "#ffffff");
+      await page.locator("#undo").click();
+      assert.equal(await page.locator("#overlay rect").evaluate((rect) => rect.style.fill), "rgb(35, 101, 172)");
+      await page.locator("#redo").click();
+      assert.equal(await page.locator("#overlay rect").evaluate((rect) => rect.style.fill), "rgb(255, 255, 255)");
+      await page.locator("#overlay rect").click();
+      // Use the native colour control for a second opaque custom fill.
+      await page.locator("#box-colour").fill("#2365ac");
+      await page.locator("#box-colour").dispatchEvent("change");
+      await page.locator("#next").click();
+      await waitPage(page, 2);
+      await page.locator("#previous").click();
+      await waitPage(page, 1);
+      nearBounds(await boxBounds(page), [.1, .2, .6, .65]);
+      assert.equal(await page.locator("#overlay rect").evaluate((rect) => rect.style.fill), "rgb(35, 101, 172)");
+      await page.locator("#draw-tool").click();
+      await hex.fill("#ffffff");
+      await hex.press("Tab");
+      await draw(page, [.7, .7], [.9, .9]);
+      await page.locator("#dpi").selectOption("150");
+      const waiting = page.waitForEvent("download");
+      await page.locator("#export").click();
+      const download = await waiting;
+      const destination = path.join(temp, "custom-colours.pdf");
+      await download.saveAs(destination);
+      await page.locator("#busy").waitFor({ state: "hidden" });
+      const images = embeddedImages(await PDFDocument.load(await readFile(destination)));
+      assert.equal(images.length, 1);
+      assertColour(images[0], [.11, .21, .59, .64], [35, 101, 172]);
+      assertColour(images[0], [.71, .71, .89, .89], [255, 255, 255]);
+    }));
+
+    await t.test("resize bounds stay valid and controls remain available on narrow screens", async () => withEditor(async (page) => {
+      await open(page);
+      await page.setViewportSize({ width: 700, height: 900 });
+      await page.locator("#fit").click(); // let responsive layout settle before measuring drawing coordinates
+      assert.equal(await page.locator("#box-colour").isVisible(), true);
+      assert.equal(await page.locator("#select-all-pages").isVisible(), true);
+      await draw(page, [.2, .2], [.6, .6]);
+      nearBounds(await boxBounds(page), [.2, .2, .6, .6]);
+      await resize(page, "nw", [-.1, -.1]);
+      nearBounds(await boxBounds(page), [0, 0, .6, .6]);
+      await resize(page, "se", [1.1, 1.1]);
+      nearBounds(await boxBounds(page), [0, 0, 1, 1]);
+      // Pulling one edge beyond its opposite keeps a positive minimum size.
+      await resize(page, "w", [1.2, .5]);
+      const bounds = await boxBounds(page);
+      assert.ok(bounds[0] < bounds[2]);
+      assert.ok(bounds.every((coordinate) => coordinate >= 0 && coordinate <= 1));
+      await page.locator("#undo").click();
+      nearBounds(await boxBounds(page), [0, 0, 1, 1]);
+      await page.locator("#select-all-pages").uncheck();
+      assert.equal(await page.locator("#export").isDisabled(), true);
+    }));
+
+    await t.test("backend rejects empty page selections and invalid or transparent colours", async () => withEditor(async (page) => {
+      const messages = await page.evaluate(async (source) => {
+        const { createBrowserBackend } = await import("./browser-backend.js");
+        const backend = createBrowserBackend();
+        const file = new File([new Uint8Array(source)], "source.pdf", { type: "application/pdf" });
+        const doc = await backend.open(file, "", () => {});
+        const attempts = [
+          { boxes: [[], []], included: [false, false] },
+          { boxes: [[], []], included: [true] },
+          { boxes: [[], []], included: [true, "yes"] },
+          ...["transparent", "#00000000", "invalid"].map((colour) => ({ boxes: [[{ bounds: [.1, .1, .4, .4], colour }], []], included: [true, false] })),
+        ];
+        const messages = [];
+        for (const { boxes, included } of attempts) {
+          try { await backend.export(doc, boxes, 150, () => {}, undefined, included); messages.push("unexpected success"); }
+          catch (error) { messages.push(error.message); }
+        }
+        return messages;
+      }, Array.from(await readFile(sourcePath)));
+      assert.match(messages[0], /at least one page/);
+      assert.deepEqual(messages.slice(1, 3), ["Invalid page selection.", "Invalid page selection."]);
+      assert.ok(messages.slice(3).every((message) => /opaque six-digit hex/.test(message)));
     }));
 
     await t.test("password retry/cancel, invalid file, selection/deletion, and tool reset", async () => withEditor(async (page) => {

@@ -42,6 +42,7 @@
     <aside class="sidebar">
       <div class="file-info"><span class="eyebrow">YOUR DOCUMENT</span><strong id="filename"></strong><span id="doc-summary"></span></div>
       <div class="page-list-heading"><span>PAGES</span><span id="review-count"></span></div>
+      <div class="page-selection"><label><input id="select-all-pages" type="checkbox" checked> Select all</label><span id="included-count" role="status"></span><span id="page-selection-hint">Checked pages are kept in the export.</span></div>
       <nav id="pages" aria-label="PDF pages"></nav>
       <div class="sidebar-footer">Every box is applied permanently<br>when you export.</div>
     </aside>
@@ -50,6 +51,7 @@
       <div class="toolbar">
         <div class="tool-group"><button id="draw-tool" class="tool active" title="Draw boxes (B)" aria-pressed="true">▧ <span>Redact</span></button><button id="select-tool" class="tool" title="Select boxes (V)" aria-pressed="false">↖ <span>Select</span></button></div>
         <div class="tool-group"><button id="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button><button id="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button></div>
+        <div class="colour-control" title="Colour for the selected box and new boxes"><label for="box-colour">Colour</label><input id="box-colour" type="color" value="#000000" aria-label="Redaction colour"><input id="box-colour-hex" type="text" value="#000000" maxlength="7" pattern="#[0-9a-fA-F]{6}" aria-label="Redaction colour hex code" spellcheck="false"></div>
         <div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-label">100%</output><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" title="Fit page to view">Fit</button></div>
       </div>
       <div class="canvas-status"><span id="page-label">Page 1</span><span id="instruction">Drag anywhere on the page to draw a redaction.</span></div>
@@ -62,7 +64,7 @@
 
     <aside class="inspector">
       <span class="eyebrow">REDACTIONS</span><h2>Cover what matters.</h2>
-      <p class="hint">Drag from corner to corner. Cover the full field or code, including its edges.</p>
+      <p class="hint">Draw to cover the full field or code. Select a box and drag its handles to resize it. Use Colour to change its fill.</p>
       <div class="box-heading"><strong>This page</strong><span id="box-count" class="badge">0 boxes</span></div>
       <div id="box-list"></div>
       <button id="delete-box" class="secondary full-width" disabled>Delete selected box</button>

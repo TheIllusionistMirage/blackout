@@ -37,10 +37,12 @@ function validateBoxes(boxes, pageCount) {
   }
   for (const page of boxes) {
     for (const box of page) {
-      if (!Array.isArray(box) || box.length !== 4 || !box.every((v) => typeof v === "number" && Number.isFinite(v)) ||
-          !(0 <= box[0] && box[0] < box[2] && box[2] <= 1 && 0 <= box[1] && box[1] < box[3] && box[3] <= 1)) {
+      const bounds = box?.bounds;
+      if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every((v) => typeof v === "number" && Number.isFinite(v)) ||
+          !(0 <= bounds[0] && bounds[0] < bounds[2] && bounds[2] <= 1 && 0 <= bounds[1] && bounds[1] < bounds[3] && bounds[3] <= 1)) {
         throw new Error("Redaction boxes must lie inside their page.");
       }
+      if (typeof box.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(box.colour)) throw new Error("Redaction colours must be opaque six-digit hex colours.");
     }
   }
 }
@@ -156,21 +158,26 @@ export function createBrowserBackend() {
       try { return await toPng(canvas); }
       finally { canvas.width = canvas.height = 1; }
     },
-    async export(doc, boxes, dpi, progress, signal) {
+    async export(doc, boxes, dpi, progress, signal, included) {
       const pdf = requireActive(doc);
       if (![150, 200, 300].includes(dpi)) throw new Error("Choose 150, 200, or 300 DPI.");
       validateBoxes(boxes, pdf.numPages);
+      if (!Array.isArray(included) || included.length !== pdf.numPages || !included.every((keep) => typeof keep === "boolean")) {
+        throw new Error("Invalid page selection.");
+      }
+      const selectedPages = included.flatMap((keep, index) => keep ? [index] : []);
+      if (!selectedPages.length) throw new Error("Select at least one page to export.");
       // Always start with an empty PDF. Never load/copy the input into pdf-lib.
       const output = await PDFDocument.create({ updateMetadata: false });
-      for (let index = 0; index < pdf.numPages; index++) {
+      for (const [position, index] of selectedPages.entries()) {
         checkAbort(signal);
-        progress(`Rendering and redacting page ${index + 1} of ${pdf.numPages} at ${dpi} DPI…`);
+        progress(`Rendering source page ${index + 1} (${position + 1} of ${selectedPages.length} selected) at ${dpi} DPI…`);
         await nextFrame();
         const canvas = await renderCanvas(pdf, index, dpi / 72, signal);
         try {
           const context = canvas.getContext("2d");
-          context.fillStyle = "#000000";
-          for (const [x0, y0, x1, y1] of boxes[index]) {
+          for (const { bounds: [x0, y0, x1, y1], colour } of boxes[index]) {
+            context.fillStyle = colour;
             // Round outwards and include one extra boundary pixel.
             const left = Math.max(0, Math.floor(x0 * canvas.width) - 1);
             const top = Math.max(0, Math.floor(y0 * canvas.height) - 1);
@@ -193,7 +200,7 @@ export function createBrowserBackend() {
       progress("Encoding the new PDF…");
       await nextFrame();
       const bytes = await output.save({ objectsPerTick: 20 });
-      await verifyOutput(bytes, pdf.numPages, progress, signal);
+      await verifyOutput(bytes, selectedPages.length, progress, signal);
       checkAbort(signal);
       return new Blob([bytes], { type: "application/pdf" });
     },
